@@ -1301,7 +1301,7 @@
       .menu-levels { gap: 14px; }
       #hudOverlay .paper-card.px-3 { padding: 5px 10px; }
       #touchControls { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 16px); }
-      #touchControls > div { display: none; }
+      #touchControls > div:not(#touchActionButtons) { display: none; }
       #touchDashBtn { width: 84px; height: 84px; font-size: 13px; }
       #replayOverlay { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); }
       #replayOverlay .paper-card { padding: 10px; max-height: 46dvh; overflow-y: auto; touch-action: pan-y; }
@@ -1755,6 +1755,41 @@
       #touchControls.visible {
         display: flex;
       }
+    }
+
+    /* Weapon HUD stays compact: the arena remains the focus. */
+    .weapon-panel {
+      position: absolute;
+      left: 50%;
+      bottom: 48px;
+      transform: translateX(-50%);
+      width: min(92vw, 430px);
+      margin: 0;
+      padding: 7px 10px 8px;
+      border-radius: 12px;
+      pointer-events: none;
+    }
+    .weapon-panel.hidden { display: none; }
+    .weapon-panel-main { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+    .weapon-panel-label { color: var(--ink-muted); font: 800 8px 'JetBrains Mono', monospace; letter-spacing: .14em; }
+    #hudWeaponName { color: var(--ink); font: 800 12px 'JetBrains Mono', monospace; letter-spacing: .04em; }
+    .weapon-panel-meta { display: flex; justify-content: space-between; gap: 10px; margin-top: 3px; color: var(--ink-soft); font: 700 8px 'JetBrains Mono', monospace; }
+    #hudForcefield.ready { color: var(--teal); }
+    #hudForcefield.active { color: var(--gold-deep); }
+    .weapon-progress { height: 3px; margin-top: 6px; overflow: hidden; border-radius: 999px; background: var(--line); }
+    #hudWeaponProgress { display: block; width: 0%; height: 100%; border-radius: inherit; background: var(--gold-deep); transition: width .12s linear; }
+
+    #touchActionButtons { display: flex; align-items: flex-end; gap: 10px; margin-left: auto; pointer-events: none; }
+    #touchActionButtons button { pointer-events: auto; }
+    .touch-action-btn { width: 68px; height: 68px; font-size: 10px; }
+    .touch-action-btn:disabled { opacity: .38; cursor: default; transform: none; }
+    #touchForcefieldBtn { border-color: var(--teal); color: var(--teal); }
+    @media (max-width: 720px) {
+      #touchActionButtons { gap: 7px; }
+      .touch-action-btn { width: 58px; height: 58px; font-size: 9px; }
+      #touchDashBtn { width: 72px; height: 72px; }
+      .weapon-panel { width: min(94vw, 390px); padding: 5px 8px 6px; }
+      .weapon-panel-meta { font-size: 7px; }
     }
 
     .pop-in {
@@ -2368,7 +2403,7 @@
         </div>
         <button id="menuPlayBtn" class="menu-play">PLAY &nbsp; &#9654;</button>
       </div>
-      <p class="menu-help">WASD / ARROWS TO MOVE &nbsp;&middot;&nbsp; SPACE TO DASH &nbsp;&middot;&nbsp; ENTER TO PLAY</p>
+      <p class="menu-help">WASD / ARROWS TO MOVE &nbsp;&middot;&nbsp; SPACE TO DASH &nbsp;&middot;&nbsp; F FIRE / G SHIELD IN WEAPON MODES &nbsp;&middot;&nbsp; ENTER TO PLAY</p>
     </div>
   </div>
 
@@ -2415,6 +2450,18 @@
       </div>
     </div>
 
+    <div id="hudWeaponPanel" class="paper-card weapon-panel hidden" aria-live="polite">
+      <div class="weapon-panel-main">
+        <span class="weapon-panel-label">WEAPON LAB</span>
+        <strong id="hudWeaponName">LOCKED</strong>
+      </div>
+      <div class="weapon-panel-meta">
+        <span id="hudWeaponNext">PISTOL AT 10s</span>
+        <span id="hudForcefield">FORCEFIELD AT 50s</span>
+      </div>
+      <div class="weapon-progress" aria-hidden="true"><span id="hudWeaponProgress"></span></div>
+    </div>
+
     <!-- Fading quiet key hint during opening seconds of a run -->
     <div id="hudHint" class="text-center font-mono-tech text-[10px] text-[var(--ink-soft)] transition-opacity duration-500">
       <span class="kbd">WASD</span> move · <span class="kbd">SPACE</span> dash · graze beams for bonus · <span class="kbd">R</span> retry
@@ -2426,9 +2473,17 @@
     <div class="font-mono-tech text-[10px] text-[var(--ink-soft)] bg-[var(--glass)] px-2.5 py-1 rounded-full border border-[var(--glass-border)]">
       drag anywhere to move
     </div>
-    <button id="touchDashBtn" class="interactive paper-btn paper-btn-primary w-20 h-20 rounded-full font-mono-tech text-xs font-extrabold tracking-wider flex items-center justify-center opacity-90">
-      DASH
-    </button>
+    <div id="touchActionButtons">
+      <button id="touchFireBtn" class="interactive paper-btn touch-action-btn rounded-full font-mono-tech font-extrabold tracking-wider hidden" aria-label="Fire weapon" disabled>
+        FIRE
+      </button>
+      <button id="touchForcefieldBtn" class="interactive paper-btn touch-action-btn rounded-full font-mono-tech font-extrabold tracking-wider hidden" aria-label="Activate forcefield" disabled>
+        SHIELD
+      </button>
+      <button id="touchDashBtn" class="interactive paper-btn paper-btn-primary w-20 h-20 rounded-full font-mono-tech text-xs font-extrabold tracking-wider flex items-center justify-center opacity-90">
+        DASH
+      </button>
+    </div>
   </div>
 
   <!-- PAUSE OVERLAY -->
@@ -2752,7 +2807,8 @@
         <button id="helpCloseBtn" class="paper-btn rounded-lg w-8 h-8 font-mono-tech font-bold">✕</button>
       </div>
       <div class="modal-note" style="display:flex; flex-direction:column; gap:9px">
-        <div><strong>MOVE</strong> — WASD / Arrows, or drag on touch. <strong>DASH</strong> — Space / Shift / right-click / DASH button. Dashing phases through lasers.</div>
+        <div><strong>MOVE</strong> — WASD / Arrows, or drag on touch. <strong>DASH</strong> — Space / Shift / click / DASH button. Dashing phases through lasers.</div>
+        <div><strong>WEAPON LAB</strong> — In BOXED 4–5 and BOXED-UH 1–5, hold <strong>F</strong> to fire after each unlock: pistol 10s, shotgun 14s, rifle 16s, SMG 18s, M4A1 25s, RPG 30s. Move to aim. At 50s, press <strong>G</strong> or Alt+right-click for a 4s forcefield (12s cooldown from activation); touch controls are also available.</div>
         <div><strong>GRAZE</strong> — skim a beam or a box dude without touching it. Each graze raises the combo, score, and refills dash charge. PHASE grazes during a dash are worth the same.</div>
         <div><strong>KEEP THE CROWN</strong> — one hit ends the run. Waves escalate every 12s. Difficulty groups: BOXED 1-5, then the separated BOXED-UH 1-5.</div>
         <div><strong>EXTRAS</strong> — T cycles Light / Dark / AMOLED. M toggles sound. Customize lets you remove box dudes, keep lasers only, and tune everything. Screen ratio reshapes the arena.</div>
@@ -3072,10 +3128,12 @@
           <button type="button" data-bind="up" aria-pressed="false">UP <span id="bind-up">W</span></button>
           <button type="button" data-bind="down" aria-pressed="false">DOWN <span id="bind-down">S</span></button>
           <button type="button" data-bind="dash" aria-pressed="false">DASH <span id="bind-dash">SPACE</span></button>
+          <button type="button" data-bind="fire" aria-pressed="false">FIRE <span id="bind-fire">F</span></button>
+          <button type="button" data-bind="forcefield" aria-pressed="false">SHIELD <span id="bind-forcefield">G</span></button>
         </div>
         <p id="bindingNote" class="binding-note">SELECT A BINDING, THEN PRESS A KEY.</p>
         <label class="setting-row">
-          <span><strong>Gamepad</strong><small>Left stick, D-pad, and A / face buttons to dash</small></span>
+          <span><strong>Gamepad</strong><small>Left stick, D-pad, A to dash, LT to fire, LB/Y for shield</small></span>
           <button type="button" id="optGamepad" class="switch-btn on" aria-label="Toggle gamepad input" aria-pressed="true"></button>
         </label>
         <div id="gamepadStatus" class="binding-note" role="status">GAMEPAD READY · PRESS A BUTTON TO CONNECT</div>
@@ -4370,7 +4428,8 @@
        - Every spawn/laser/dude roll uses a seeded PRNG (Math.random is swapped
          during sim ticks), and per-tick inputs are recorded in int8 form.
        - Replays and MP4 exports simply re-run the same seed + inputs, so they
-         are frame-accurate and cost almost nothing to store (~3 bytes/tick).
+         are frame-accurate and cost almost nothing to store (~3 bytes/tick,
+         plus one optional weapon byte in weapon-enabled modes).
        ========================================================================= */
     const SIM_STEP = 1 / 60;
     const EXPORT_FPS = 60;
@@ -4553,8 +4612,8 @@
     }
 
     /* ---------- Remappable keyboard + gamepad input ---------- */
-    const INPUT_DEFAULTS = { left: 'KeyA', right: 'KeyD', up: 'KeyW', down: 'KeyS', dash: 'Space' };
-    const INPUT_ACTIONS = ['left', 'right', 'up', 'down', 'dash'];
+    const INPUT_DEFAULTS = { left: 'KeyA', right: 'KeyD', up: 'KeyW', down: 'KeyS', dash: 'Space', fire: 'KeyF', forcefield: 'KeyG' };
+    const INPUT_ACTIONS = ['left', 'right', 'up', 'down', 'dash', 'fire', 'forcefield'];
 
     function normalizeInputBindings(saved = {}) {
       const bindings = { ...INPUT_DEFAULTS };
@@ -4641,6 +4700,7 @@
       const pad = Array.from(pads).find(item => item && item.connected);
       if (!pad) {
         state.gamepadDashHeld = false;
+        state.gamepadShieldHeld = false;
         return null;
       }
       const deadzone = value => Math.abs(value || 0) < 0.18 ? 0 : value;
@@ -4654,12 +4714,20 @@
       const dash = button(0) || button(1) || button(2) || button(5) || button(7);
       const dashPressed = dash && !state.gamepadDashHeld;
       state.gamepadDashHeld = dash;
+      // LT fires while held; LB/Y activates the forcefield on a rising edge.
+      // The original face-button dash mapping is deliberately unchanged.
+      const fire = button(6) ? 1 : 0;
+      const shieldHeld = button(3) || button(4);
+      const shield = shieldHeld && !state.gamepadShieldHeld ? 1 : 0;
+      state.gamepadShieldHeld = shieldHeld;
       const length = Math.hypot(ix, iy);
       if (length > 1) { ix /= length; iy /= length; }
       return {
         qx: Math.round(clamp(ix, -1, 1) * 127),
         qy: Math.round(clamp(iy, -1, 1) * 127),
         dash: dashPressed ? 1 : 0,
+        fire,
+        shield,
       };
     }
 
@@ -4670,7 +4738,7 @@
       if (typeof navigator.getGamepads === 'function') {
         try { connected = Array.from(navigator.getGamepads() || []).some(pad => pad && pad.connected); } catch (e) {}
       }
-      note.textContent = connected ? 'GAMEPAD CONNECTED · LEFT STICK / D-PAD · A TO DASH' : 'GAMEPAD READY · PRESS A BUTTON TO CONNECT';
+      note.textContent = connected ? 'GAMEPAD CONNECTED · LEFT STICK · A DASH · LT FIRE · LB/Y SHIELD' : 'GAMEPAD READY · PRESS A BUTTON TO CONNECT';
     }
 
     /* ---------- Portable preferences backup ---------- */
@@ -4856,24 +4924,45 @@
       const qx = Math.round(clamp(ix, -1, 1) * 127);
       const qy = Math.round(clamp(iy, -1, 1) * 127);
       const dash = state.dashQueued || (gamepad && gamepad.dash) ? 1 : 0;
-      return { qx, qy, dash };
+      const fire = actionIsDown('fire') || state.touchFireHeld || (gamepad && gamepad.fire) ? 1 : 0;
+      const shield = state.shieldQueued || (gamepad && gamepad.shield) ? 1 : 0;
+      return { qx, qy, dash, fire, shield };
     }
 
     function stepSim() {
       // Input is indexed by simulation tick, including hitstop/death ticks.
       const tick = state.simTicks;
       let input;
+      let weaponByte = 0;
       if (state.replay) {
         const values = state.replay.rec.inputs;
         const i = tick * 3;
         input = i + 2 < values.length
           ? { qx: values[i], qy: values[i + 1], dash: values[i + 2] }
           : { qx: 0, qy: 0, dash: 0 };
+        const weaponValues = state.replay.rec.weaponInputs;
+        if (weaponValues && tick < weaponValues.length) weaponByte = weaponValues[tick];
       } else {
         input = readLiveInput();
-        if (state.rec) state.rec.inputs.push(input.qx, input.qy, input.dash);
+        if (state.rec) {
+          state.rec.inputs.push(input.qx, input.qy, input.dash);
+          if (hasWeaponInputTrack(state.rec)) {
+            state.rec.weaponInputs.push((input.fire ? 1 : 0) | (input.shield ? 2 : 0));
+          }
+        }
+        // A shield press is an edge, not a held action. If hitstop interrupts
+        // this tick, updatePlaying puts it back for the next simulation tick.
+        state.shieldQueued = false;
       }
-      state.tickInput = { ix: input.qx / 127, iy: input.qy / 127, dash: input.dash };
+      const fireInput = state.replay ? (weaponByte & 1) : (input.fire ? 1 : 0);
+      const shieldInput = state.replay ? ((weaponByte & 2) ? 1 : 0) : (input.shield ? 1 : 0);
+      state.tickInput = {
+        ix: input.qx / 127,
+        iy: input.qy / 127,
+        dash: input.dash,
+        fire: fireInput,
+        shield: shieldInput,
+      };
       if (input.dash) state.dashQueued = true;
       state.simTicks++;
       inSim(() => updatePlaying(SIM_STEP));
@@ -4948,6 +5037,26 @@
         state.grazes,
         simRngState >>> 0,
       ];
+      if (state.weaponsEnabled && state.weapon) {
+        const w = state.weapon;
+        const combatDigest = replayChecksum({
+          nextDudeId: state.nextDudeId,
+          dudes: state.dudes.map(d => [d.id, Math.round(d.x * 100), Math.round(d.y * 100), Math.round((d.hp || 0) * 1000), d.state]),
+          shots: state.projectiles.map(shot => [Math.round(shot.x * 100), Math.round(shot.y * 100), Math.round(shot.vx * 100), Math.round(shot.vy * 100), Math.round(shot.life * 1e5), shot.kind || 'bullet', shot.pierce || 0, shot.hitDudes || []]),
+        });
+        values.push(
+          w.index,
+          Math.round(w.cooldown * 1e5),
+          w.shotCount,
+          w.kills,
+          w.forcefieldUnlocked ? 1 : 0,
+          Math.round(w.forcefieldTimer * 1e5),
+          Math.round(w.forcefieldCooldown * 1e5),
+          Math.round(w.aimX * 1e5),
+          Math.round(w.aimY * 1e5),
+          combatDigest,
+        );
+      }
       return values.join(':');
     }
 
@@ -4970,7 +5079,7 @@
     }
 
     async function verifyReplayRun(run) {
-      if (!run || !run.inputs || run.inputs.length !== run.ticks * 3) {
+      if (!run || !run.inputs || run.inputs.length !== run.ticks * 3 || (hasWeaponInputTrack(run) && !validWeaponInputTrack(run))) {
         return { ok: false, error: 'Replay data is incomplete.' };
       }
       if (state.exporting || state.verifying) return { ok: false, error: 'Another render is already running.' };
@@ -5385,7 +5494,10 @@
     }
 
     const REPLAY_FORMAT = 'BOXED-REPLAY';
+    // Version 2 is the original movement/dash stream. Version 3 adds one
+    // fire/shield byte per tick for the weapon-enabled difficulties.
     const REPLAY_VERSION = 2;
+    const WEAPON_REPLAY_VERSION = 3;
     const MAX_REPLAY_TICKS = 60 * 60 * 30;
 
     function encodeInputs(inputs) {
@@ -5399,8 +5511,8 @@
       return out;
     }
 
-    function decodeInputs(encoded, expectedLength) {
-      if (typeof encoded !== 'string') throw new Error('Replay inputs are missing.');
+    function decodeInputs(encoded, expectedLength, weaponTrack = false) {
+      if (typeof encoded !== 'string') throw new Error(weaponTrack ? 'Replay weapon inputs are missing.' : 'Replay inputs are missing.');
       const binary = atob(encoded);
       if (binary.length !== expectedLength) throw new Error('Replay input data is incomplete.');
       const inputs = new Array(binary.length);
@@ -5410,12 +5522,31 @@
       }
       // Validate the small input alphabet, not just the byte count. This keeps
       // a damaged file from silently producing a different deterministic run.
-      for (let i = 0; i < inputs.length; i += 3) {
-        if (inputs[i] < -127 || inputs[i] > 127 || inputs[i + 1] < -127 || inputs[i + 1] > 127 || (inputs[i + 2] !== 0 && inputs[i + 2] !== 1)) {
-          throw new Error('Replay contains an invalid input frame.');
+      if (weaponTrack) {
+        for (const value of inputs) {
+          if (value < 0 || value > 3) throw new Error('Replay contains an invalid weapon input frame.');
+        }
+      } else {
+        for (let i = 0; i < inputs.length; i += 3) {
+          if (inputs[i] < -127 || inputs[i] > 127 || inputs[i + 1] < -127 || inputs[i + 1] > 127 || (inputs[i + 2] !== 0 && inputs[i + 2] !== 1)) {
+            throw new Error('Replay contains an invalid input frame.');
+          }
         }
       }
       return inputs;
+    }
+
+    function hasWeaponInputTrack(run) {
+      return !!run && run.weaponInputs !== undefined && run.weaponInputs !== null;
+    }
+
+    function validWeaponInputTrack(run) {
+      if (!hasWeaponInputTrack(run) || !Array.isArray(run.weaponInputs) || run.weaponInputs.length !== run.ticks) return false;
+      for (let i = 0; i < run.weaponInputs.length; i++) {
+        const value = run.weaponInputs[i];
+        if (!Number.isInteger(value) || value < 0 || value > 3) return false;
+      }
+      return true;
     }
 
     // Stable serialization makes the checksum independent of object key order.
@@ -5441,9 +5572,11 @@
     function makeReplayPayload(run, extra = {}) {
       if (!run || !run.inputs || !run.ticks) throw new Error('Play or load a run first.');
       if (run.inputs.length !== run.ticks * 3) throw new Error('This run has incomplete replay data.');
+      if (hasWeaponInputTrack(run) && !validWeaponInputTrack(run)) throw new Error('This run has incomplete weapon replay data.');
+      const weaponTrack = hasWeaponInputTrack(run);
       const payload = {
         format: REPLAY_FORMAT,
-        version: REPLAY_VERSION,
+        version: weaponTrack ? WEAPON_REPLAY_VERSION : REPLAY_VERSION,
         presetId: run.presetId,
         isCustom: !!run.isCustom,
         aspect: run.aspect || 'auto',
@@ -5458,6 +5591,7 @@
         reason: String(run.reason || 'REPLAY').slice(0, 80),
         finalHash: String(run.finalHash || ''),
         inputs: encodeInputs(run.inputs),
+        ...(weaponTrack ? { weaponInputs: encodeInputs(run.weaponInputs) } : {}),
         ...extra,
       };
       payload.checksum = replayChecksum(payload);
@@ -5466,10 +5600,11 @@
 
     function replayPayloadToRun(payload) {
       if (!payload || typeof payload !== 'object') throw new Error('Replay payload is empty.');
-      if (payload.format !== REPLAY_FORMAT || ![1, REPLAY_VERSION].includes(Number(payload.version))) {
+      const version = Number(payload.version);
+      if (payload.format !== REPLAY_FORMAT || ![1, REPLAY_VERSION, WEAPON_REPLAY_VERSION].includes(version)) {
         throw new Error('This is not a supported BOXED replay file.');
       }
-      if (Number(payload.version) >= REPLAY_VERSION && typeof payload.checksum !== 'string') {
+      if (version >= REPLAY_VERSION && typeof payload.checksum !== 'string') {
         throw new Error('Replay integrity checksum is missing.');
       }
       if (payload.checksum !== undefined && replayChecksum(payload) !== String(payload.checksum).toLowerCase()) {
@@ -5482,6 +5617,7 @@
       if (!Number.isSafeInteger(ticks) || ticks < 1 || ticks > MAX_REPLAY_TICKS) throw new Error('Replay duration is invalid.');
       if (!Number.isSafeInteger(seed) || seed < 0 || seed > 0xFFFFFFFF) throw new Error('Replay seed is invalid.');
       const inputs = decodeInputs(payload.inputs, ticks * 3);
+      const weaponInputs = version === WEAPON_REPLAY_VERSION ? decodeInputs(payload.weaponInputs, ticks, true) : null;
       const finiteNumber = (value, fallback = 0) => Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : fallback;
       return {
         seed: seed >>> 0,
@@ -5491,6 +5627,7 @@
         config: sanitizeReplayConfig(preset, payload.config),
         cosmetics: sanitizeCosmetics(payload.cosmetics),
         inputs,
+        ...(weaponInputs ? { weaponInputs } : {}),
         ticks,
         time: finiteNumber(payload.time),
         score: finiteNumber(payload.score),
@@ -5932,7 +6069,7 @@
       } catch (e) { return []; }
     }
     function saveRunToHistory(run) {
-      if (!run || !run.inputs || run.inputs.length !== run.ticks * 3) return;
+      if (!run || !run.inputs || run.inputs.length !== run.ticks * 3 || (hasWeaponInputTrack(run) && !validWeaponInputTrack(run))) return;
       try {
         const entry = makeReplayPayload(run, { savedAt: Date.now() });
         const list = loadHistory().filter(r => r && r.seed !== entry.seed);
@@ -6049,7 +6186,8 @@
         'arenaScale', 'arenaX', 'arenaY', 'aw', 'ah', 'globalTime', 'runTime',
         'score', 'combo', 'maxCombo', 'comboTimer', 'grazes', 'wave', 'waveTimer',
         'deathReason', 'movedOnce', 'hitstop', 'slowmoTimer', 'shakeMag', 'screenFlash',
-        'beatPulse', 'beatIndex', 'beatAccum', 'player', 'dudes', 'lasers', 'particles',
+        'beatPulse', 'beatIndex', 'beatAccum', 'player', 'dudes', 'lasers', 'projectiles',
+        'weaponsEnabled', 'weapon', 'nextDudeId', 'shieldQueued', 'touchFireHeld', 'touchFirePointerId', 'particles',
         'popups', 'scorchMarks', 'rings', 'spawnTimers', 'simTicks', 'acc', 'deathTimer',
         'pendingRecord', 'dashQueued', 'tickInput', 'aspect', 'exportVisuals', 'exportUi',
         'cosmetics',
@@ -6294,7 +6432,7 @@
         if (!run) showToast('PLAY OR LOAD A RUN FIRST');
         return;
       }
-      if (!run.inputs || run.inputs.length !== run.ticks * 3) {
+      if (!run.inputs || run.inputs.length !== run.ticks * 3 || (hasWeaponInputTrack(run) && !validWeaponInputTrack(run))) {
         alert('This run has incomplete replay data. Play one new run, then export it again.');
         return;
       }
@@ -6552,6 +6690,40 @@
       const projX = x1 + t * dx;
       const projY = y1 + t * dy;
       return (px - projX) ** 2 + (py - projY) ** 2;
+    }
+
+    /* =========================================================================
+       WEAPON LAB — timed unlocks for BOXED 4–5 and BOXED-UH 1–5
+       The schedule is data, not a timer callback: it advances on the fixed sim
+       clock, so replaying the same inputs produces the same shots and shield.
+       ========================================================================= */
+    const WEAPON_SCHEDULE = [
+      { id: 'pistol', name: 'PISTOL', unlock: 10, cooldown: 0.28, speed: 540, damage: 1, radius: 4, life: 1.5, pellets: 1, spread: 0, pierce: 0, color: '#f5b82e' },
+      { id: 'shotgun', name: 'SHOTGUN', unlock: 14, cooldown: 0.72, speed: 460, damage: 0.65, radius: 3, life: 0.72, pellets: 5, spread: 0.48, pierce: 0, color: '#e8383f' },
+      { id: 'rifle', name: 'RIFLE', unlock: 16, cooldown: 0.18, speed: 760, damage: 1.5, radius: 3, life: 1.1, pellets: 1, spread: 0, pierce: 1, color: '#182b68' },
+      { id: 'smg', name: 'SUBMACHINE GUN', unlock: 18, cooldown: 0.085, speed: 650, damage: 0.45, radius: 3, life: 1.0, pellets: 1, spread: 0.035, pierce: 0, color: '#18b58a' },
+      { id: 'm4a1', name: 'M4A1', unlock: 25, cooldown: 0.34, speed: 700, damage: 0.8, radius: 3, life: 1.15, pellets: 3, spread: 0.12, pierce: 0, color: '#f5b82e' },
+      { id: 'rpg', name: 'RPG', unlock: 30, cooldown: 1.15, speed: 330, damage: 4, radius: 8, life: 2.2, pellets: 1, spread: 0, pierce: 0, color: '#e8383f', kind: 'rocket', blast: 72 },
+    ];
+    const FORCEFIELD_UNLOCK = 50;
+    const FORCEFIELD_DURATION = 4;
+    // Cooldown starts on activation, so the next shield is available 12s later.
+    const FORCEFIELD_COOLDOWN = 12;
+    const WEAPON_PRESETS = new Set(['boxed-4', 'boxed-5', 'boxed-uh1', 'boxed-uh2', 'boxed-uh3', 'boxed-uh4', 'boxed-uh5']);
+    const isWeaponPreset = id => WEAPON_PRESETS.has(id);
+
+    function createWeaponState() {
+      return {
+        index: -1,
+        cooldown: 0,
+        shotCount: 0,
+        kills: 0,
+        forcefieldUnlocked: false,
+        forcefieldTimer: 0,
+        forcefieldCooldown: 0,
+        aimX: 1,
+        aimY: 0,
+      };
     }
 
     // Raycast against inner arena rectangle [0..aw] x [0..ah], bouncing up to `bounces` times
@@ -7485,6 +7657,9 @@
       touchOriginY: 0,
       touchVecX: 0,
       touchVecY: 0,
+      touchFireHeld: false,
+      touchFirePointerId: null,
+      shieldQueued: false,
 
       // Run tracking
       globalTime: 0,
@@ -7512,6 +7687,10 @@
       player: null,
       dudes: [],
       lasers: [],
+      projectiles: [],
+      nextDudeId: 1,
+      weaponsEnabled: false,
+      weapon: createWeaponState(),
       particles: [],
       popups: [],
       scorchMarks: [],
@@ -7541,8 +7720,9 @@
       inputBindings: { ...INPUT_DEFAULTS },
       bindingCapture: null,
       gamepadDashHeld: false,
+      gamepadShieldHeld: false,
       dashQueued: false,
-      tickInput: { ix: 0, iy: 0, dash: 0 },
+      tickInput: { ix: 0, iy: 0, dash: 0, fire: 0, shield: 0 },
 
       // Deterministic sim / replay / export
       simTicks: 0,
@@ -8154,6 +8334,7 @@
       else { x = rand(50, aw - 50); y = ah + 22; }
 
       const sizeMap = { walker: 26, hopper: 27, charger: 28, turret: 28, phantom: 25 };
+      const hpMap = { walker: 2, hopper: 2, charger: 4, turret: 3, phantom: 2 };
       const colorMap = {
         walker: COLORS.walker,
         hopper: COLORS.hopper,
@@ -8163,7 +8344,10 @@
       };
 
       state.dudes.push({
+        id: state.nextDudeId++,
         type,
+        hp: hpMap[type],
+        maxHp: hpMap[type],
         x, y,
         vx: 0, vy: 0,
         size: sizeMap[type],
@@ -8295,6 +8479,7 @@
         config: { ...state.config },
         cosmetics: { ...state.cosmetics },
         inputs: [],
+        ...(isWeaponPreset(state.selectedPresetId) ? { weaponInputs: [] } : {}),
         ticks: 0,
         grazes: 0,
         maxCombo: 1,
@@ -8330,6 +8515,9 @@
 
     function startRunInternal() {
       const isLive = !state.replay;
+      state.weaponsEnabled = isLive
+        ? isWeaponPreset(state.selectedPresetId)
+        : hasWeaponInputTrack(state.replay && state.replay.rec);
       if (isLive) {
         audio.unlock();
         audio.playZap(0.8);
@@ -8360,6 +8548,12 @@
 
       state.dudes = [];
       state.lasers = [];
+      state.projectiles = [];
+      state.nextDudeId = 1;
+      state.weapon = createWeaponState();
+      state.shieldQueued = false;
+      state.touchFireHeld = false;
+      state.touchFirePointerId = null;
       state.particles = [];
       state.popups = [];
       state.scorchMarks = [];
@@ -8386,7 +8580,9 @@
 
     function computeArenaLayout() {
       const marginTop = 66;
-      const marginBot = state.screen === 'playing' ? 40 : 28;
+      const marginBot = state.screen === 'playing'
+        ? (state.weaponsEnabled ? 106 : 40)
+        : 28;
       const marginSide = 22;
       const availW = Math.max(260, state.vw - marginSide * 2);
       const availH = Math.max(220, state.vh - marginTop - marginBot);
@@ -8461,11 +8657,183 @@
       state.deathTimer = 0.62;
     }
 
+    const MAX_PROJECTILES = 180;
+
+    function currentWeaponDefinition() {
+      return state.weapon && state.weapon.index >= 0 ? WEAPON_SCHEDULE[state.weapon.index] : null;
+    }
+
+    function spawnPlayerProjectile(def, angle) {
+      if (state.projectiles.length >= MAX_PROJECTILES) return;
+      const p = state.player;
+      const cos = Math.cos(angle), sin = Math.sin(angle);
+      const offset = p.size * 0.62;
+      state.projectiles.push({
+        x: p.x + cos * offset,
+        y: p.y + sin * offset - 3,
+        vx: cos * def.speed,
+        vy: sin * def.speed,
+        radius: def.radius,
+        life: def.life,
+        maxLife: def.life,
+        damage: def.damage,
+        kind: def.kind || 'bullet',
+        color: def.color,
+        pierce: def.pierce || 0,
+        blast: def.blast || 0,
+        hitDudes: [],
+      });
+    }
+
+    function fireCurrentWeapon() {
+      const w = state.weapon;
+      const def = currentWeaponDefinition();
+      if (!def || w.cooldown > 0 || state.projectiles.length >= MAX_PROJECTILES) return;
+      const aimLength = Math.hypot(w.aimX, w.aimY) || 1;
+      const baseAngle = Math.atan2(w.aimY / aimLength, w.aimX / aimLength);
+      const count = def.pellets || 1;
+      for (let i = 0; i < count; i++) {
+        let offset = 0;
+        if (count > 1) offset = (i / (count - 1) - 0.5) * def.spread;
+        else if (def.id === 'smg') offset = ((w.shotCount % 3) - 1) * def.spread;
+        spawnPlayerProjectile(def, baseAngle + offset);
+      }
+      w.shotCount++;
+      w.cooldown = def.cooldown;
+      const p = state.player;
+      emitRing(p.x + w.aimX * 20, p.y + w.aimY * 20 - 3, def.color, def.kind === 'rocket' ? 34 : 18, 0.14, 2);
+      if (def.kind === 'rocket') {
+        state.shakeMag = Math.max(state.shakeMag, 4);
+        emitBurst(p.x + w.aimX * 20, p.y + w.aimY * 20, 5, def.color, 90, 3, 0.2);
+      }
+      audio.playZap(def.kind === 'rocket' ? 0.55 : 0.9);
+    }
+
+    function activateForcefield() {
+      const w = state.weapon;
+      if (!w.forcefieldUnlocked || w.forcefieldTimer > 0 || w.forcefieldCooldown > 0) return false;
+      w.forcefieldTimer = FORCEFIELD_DURATION;
+      w.forcefieldCooldown = FORCEFIELD_COOLDOWN;
+      const p = state.player;
+      emitRing(p.x, p.y, COLORS.teal, 74, 0.42, 4);
+      emitPopup(p.x, p.y - 30, 'FORCEFIELD', COLORS.teal);
+      state.shakeMag = Math.max(state.shakeMag, 3);
+      audio.playZap(1.25);
+      return true;
+    }
+
+    function updateWeaponSystem(rawDt) {
+      if (!state.weaponsEnabled || !state.weapon) return;
+      const w = state.weapon;
+      w.cooldown = Math.max(0, w.cooldown - rawDt);
+      w.forcefieldTimer = Math.max(0, w.forcefieldTimer - rawDt);
+      w.forcefieldCooldown = Math.max(0, w.forcefieldCooldown - rawDt);
+
+      while (w.index + 1 < WEAPON_SCHEDULE.length && state.runTime + 1e-9 >= WEAPON_SCHEDULE[w.index + 1].unlock) {
+        w.index++;
+        const def = WEAPON_SCHEDULE[w.index];
+        w.cooldown = 0;
+        const p = state.player;
+        emitRing(p.x, p.y, def.color, 48, 0.32, 3);
+        emitPopup(p.x, p.y - 34, `${def.name} ONLINE`, def.color);
+        audio.playZap(1.05);
+      }
+      if (!w.forcefieldUnlocked && state.runTime + 1e-9 >= FORCEFIELD_UNLOCK) {
+        w.forcefieldUnlocked = true;
+        const p = state.player;
+        emitRing(p.x, p.y, COLORS.teal, 62, 0.38, 3);
+        emitPopup(p.x, p.y - 34, 'FORCEFIELD UNLOCKED · G', COLORS.teal);
+        audio.playZap(1.2);
+      }
+
+      if (state.tickInput.fire) fireCurrentWeapon();
+      if (state.tickInput.shield) activateForcefield();
+    }
+
+    function damageDude(dude, amount) {
+      if (!dude || dude.dead || dude.state === 'entering' || dude.state === 'leaving') return;
+      dude.hp = Math.max(0, (dude.hp || 1) - amount);
+      dude.scaleX = 1.22;
+      dude.scaleY = 0.82;
+      if (dude.hp > 0) {
+        emitBurst(dude.x, dude.y, 3, dude.color, 80, 3, 0.2);
+        return;
+      }
+      dude.dead = true;
+      state.weapon.kills++;
+      state.score += 40 + state.combo * 10;
+      emitBurst(dude.x, dude.y, 12, dude.color, 150, 4, 0.38);
+      emitRing(dude.x, dude.y, COLORS.gold, 38, 0.26, 2.5);
+      emitPopup(dude.x, dude.y - 18, `+${40 + state.combo * 10}`, COLORS.goldDeep);
+    }
+
+    function explodeRocket(shot) {
+      if (shot.dead) return;
+      shot.dead = true;
+      const radius = shot.blast || 72;
+      for (const dude of state.dudes) {
+        if (dude.dead || dude.state === 'entering' || dude.state === 'leaving') continue;
+        const distance = Math.hypot(dude.x - shot.x, dude.y - shot.y);
+        if (distance <= radius + dude.size * 0.37) damageDude(dude, shot.damage);
+      }
+      emitBurst(shot.x, shot.y, 20, COLORS.gold, 210, 5, 0.48);
+      emitBurst(shot.x, shot.y, 10, COLORS.crimson, 150, 4, 0.4);
+      emitRing(shot.x, shot.y, COLORS.gold, radius, 0.38, 4);
+      state.shakeMag = Math.max(state.shakeMag, 8);
+    }
+
+    function updateProjectiles(rawDt) {
+      if (!state.weaponsEnabled) return false;
+      const p = state.player;
+      for (const shot of state.projectiles) {
+        if (shot.dead) continue;
+        const oldX = shot.x, oldY = shot.y;
+        shot.x += shot.vx * rawDt;
+        shot.y += shot.vy * rawDt;
+        shot.life -= rawDt;
+
+        if (shot.kind === 'rocket') {
+          let impact = false;
+          for (const dude of state.dudes) {
+            if (dude.dead || dude.state === 'entering' || dude.state === 'leaving' || dude.z >= 25) continue;
+            const distance = Math.sqrt(distToSegmentSq(dude.x, dude.y, oldX, oldY, shot.x, shot.y));
+            if (distance < shot.radius + dude.size * 0.37) { impact = true; break; }
+          }
+          if (impact || shot.life <= 0) explodeRocket(shot);
+          continue;
+        }
+
+        for (const dude of state.dudes) {
+          if (shot.dead) break;
+          if (dude.dead || dude.state === 'entering' || dude.state === 'leaving' || dude.z >= 25) continue;
+          if (shot.hitDudes.includes(dude.id)) continue;
+          const distance = Math.sqrt(distToSegmentSq(dude.x, dude.y, oldX, oldY, shot.x, shot.y));
+          if (distance >= shot.radius + dude.size * 0.37) continue;
+          shot.hitDudes.push(dude.id);
+          damageDude(dude, shot.damage);
+          if (shot.pierce > 0) shot.pierce--;
+          else shot.dead = true;
+        }
+      }
+
+      for (let i = state.projectiles.length - 1; i >= 0; i--) {
+        const shot = state.projectiles[i];
+        if (shot.dead || shot.life <= 0 || shot.x <= -40 || shot.x >= state.aw + 40 || shot.y <= -40 || shot.y >= state.ah + 40) {
+          state.projectiles.splice(i, 1);
+        }
+      }
+      for (let i = state.dudes.length - 1; i >= 0; i--) {
+        if (state.dudes[i].dead) state.dudes.splice(i, 1);
+      }
+      return p.dead;
+    }
+
     function updatePlaying(rawDt) {
       // Micro-hitstop & stylish graze slow-mo
       if (state.hitstop > 0) {
         state.hitstop -= rawDt;
         state.shakeMag = Math.max(0, state.shakeMag - rawDt * 24);
+        if (!state.replay && state.tickInput.shield) state.shieldQueued = true;
         return;
       }
       let timeScale = state.config.tempo;
@@ -8636,6 +9004,17 @@
         if (p.trail[i].alpha <= 0) p.trail.splice(i, 1);
       }
 
+      // Weapon aim follows the recorded movement direction. With no movement,
+      // the last direction is retained, making touch and replay input identical.
+      if (state.weaponsEnabled && state.weapon) {
+        const aimLength = Math.hypot(ix, iy);
+        if (aimLength > 0.08) {
+          state.weapon.aimX = ix / aimLength;
+          state.weapon.aimY = iy / aimLength;
+        }
+        updateWeaponSystem(rawDt);
+      }
+
       // --- Spawners ---
       if (state.config.lasersOn) {
         state.spawnTimers.laser -= dt;
@@ -8659,7 +9038,9 @@
       }
 
       // --- Update Lasers + Hit & Graze Detection ---
-      const isInvuln = p.dashTimer > 0 || p.dashGrace > 0 || p.invulnFlash > 0;
+      const shieldActive = state.weaponsEnabled && state.weapon.forcefieldTimer > 0;
+      const isInvuln = p.dashTimer > 0 || p.dashGrace > 0 || p.invulnFlash > 0 || shieldActive;
+      if (updateProjectiles(rawDt)) return;
       const hurtR = 10.5;
       const grazePad = 21;
 
@@ -8705,7 +9086,7 @@
               return;
             } else if (!l.grazed) {
               l.grazed = true;
-              handleGraze(p.x, p.y, 'PHASE');
+              handleGraze(p.x, p.y, shieldActive ? 'BLOCK' : 'PHASE');
             }
           } else if (grazed && !l.grazed) {
             l.grazed = true;
@@ -8894,7 +9275,7 @@
               return;
             } else if (d.grazeCooldown <= 0) {
               d.grazeCooldown = 0.55;
-              handleGraze(p.x, p.y, 'PHASE');
+              handleGraze(p.x, p.y, shieldActive ? 'BLOCK' : 'PHASE');
             }
           } else if (distP < hitDist + 20 && d.grazeCooldown <= 0) {
             d.grazeCooldown = 0.85;
@@ -8927,6 +9308,55 @@
     /* =========================================================================
        12. GAMEPLAY RENDERER (Archival Drafting Arena!)
        ========================================================================= */
+    function drawForcefield(ctx, player) {
+      if (!state.weaponsEnabled || !state.weapon || state.weapon.forcefieldTimer <= 0) return;
+      const pulse = Math.sin(state.simTicks * 0.22) * 2;
+      const radius = 43 + pulse;
+      ctx.save();
+      ctx.translate(player.x, player.y);
+      ctx.globalAlpha = 0.16 + Math.min(0.12, state.weapon.forcefieldTimer * 0.025);
+      ctx.fillStyle = COLORS.teal;
+      ctx.beginPath(); ctx.arc(0, 0, radius, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 0.88;
+      ctx.strokeStyle = COLORS.teal;
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([11, 7]);
+      ctx.lineDashOffset = -state.simTicks * 0.7;
+      ctx.beginPath(); ctx.arc(0, 0, radius, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 0.42;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.arc(0, 0, radius - 6, 0.2, 2.2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 0, radius - 6, 3.4, 5.5); ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawProjectile(ctx, shot) {
+      const angle = Math.atan2(shot.vy, shot.vx);
+      ctx.save();
+      ctx.translate(shot.x, shot.y);
+      ctx.rotate(angle);
+      if (shot.kind === 'rocket') {
+        ctx.fillStyle = shot.color;
+        ctx.strokeStyle = TH.outline;
+        ctx.lineWidth = 1.8;
+        roundedRectPath(ctx, -12, -5, 24, 10, 4);
+        ctx.fill(); ctx.stroke();
+        ctx.fillStyle = COLORS.gold;
+        ctx.beginPath(); ctx.moveTo(-12, -4); ctx.lineTo(-21, 0); ctx.lineTo(-12, 4); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = TH.paperCard;
+        ctx.fillRect(5, -3, 5, 6);
+      } else {
+        ctx.strokeStyle = shot.color;
+        ctx.lineWidth = Math.max(2, shot.radius * 1.15);
+        ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(-Math.min(18, Math.hypot(shot.vx, shot.vy) * 0.026), 0); ctx.lineTo(0, 0); ctx.stroke();
+        ctx.fillStyle = TH.paperCard;
+        ctx.beginPath(); ctx.arc(1, 0, Math.max(1.5, shot.radius * 0.42), 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+    }
+
     function renderGame(useCachedBackdrop = false) {
       const preset = getActivePreset();
       const isUH = preset.group === 'uh';
@@ -9055,6 +9485,7 @@
 
       // Player Crowned Box Guy (with subtle diegetic dash pips right beneath feet!)
       if (!p.dead) {
+        drawForcefield(ctx, p);
         // Diegetic dash pips
         if (p.dashMaxCharges > 0) {
           const pipW = 10, gap = 4;
@@ -9127,6 +9558,9 @@
       for (const l of state.lasers) {
         if (l.phase !== 'warn') drawLaser(ctx, l, state.globalTime);
       }
+
+      // Projectiles are drawn above actors and beams for readable hit feedback.
+      for (const shot of state.projectiles) drawProjectile(ctx, shot);
 
       // World particles (flat loop — capped & outline-free in optimized exports)
       const firstParticle = optimizedExport ? Math.max(0, state.particles.length - 64) : 0;
@@ -9355,9 +9789,14 @@
       hudPill.style.color = preset.group === 'uh' ? '#ffffff' : TH.ink;
       document.getElementById('hudPracticePill').classList.toggle('hidden', !state.config.practice);
       document.getElementById('pauseDiffBadge').textContent = label;
-      document.getElementById('hudHint').style.opacity = state.movedOnce ? '0' : '1';
+      const hudHint = document.getElementById('hudHint');
+      hudHint.style.opacity = state.movedOnce ? '0' : '1';
+      hudHint.innerHTML = state.weaponsEnabled
+        ? '<span class="kbd">WASD</span> move · <span class="kbd">F</span> fire · <span class="kbd">G</span> shield · <span class="kbd">R</span> retry'
+        : '<span class="kbd">WASD</span> move · <span class="kbd">SPACE</span> dash · graze beams for bonus · <span class="kbd">R</span> retry';
       updateSfxButtons();
       updateMenuSummary();
+      updateHudDOM();
     }
 
     function updateHudDOM() {
@@ -9370,6 +9809,40 @@
       } else {
         comboPill.style.opacity = '0';
       }
+
+      const weaponPanel = document.getElementById('hudWeaponPanel');
+      const fireButton = document.getElementById('touchFireBtn');
+      const forcefieldButton = document.getElementById('touchForcefieldBtn');
+      const enabled = !!state.weaponsEnabled && !!state.weapon;
+      weaponPanel.classList.toggle('hidden', !enabled);
+      fireButton.classList.toggle('hidden', !enabled);
+      forcefieldButton.classList.toggle('hidden', !enabled);
+      if (!enabled) return;
+
+      const w = state.weapon;
+      const def = currentWeaponDefinition();
+      const next = w.index + 1 < WEAPON_SCHEDULE.length ? WEAPON_SCHEDULE[w.index + 1] : null;
+      document.getElementById('hudWeaponName').textContent = def ? def.name : 'LOCKED';
+      document.getElementById('hudWeaponNext').textContent = next
+        ? `NEXT ${next.name} · ${next.unlock}s`
+        : (def ? 'ALL WEAPONS ONLINE' : 'PISTOL AT 10s');
+      let progress = 0;
+      if (def && next) progress = (state.runTime - def.unlock) / Math.max(0.001, next.unlock - def.unlock);
+      else if (def) progress = 1;
+      else progress = state.runTime / WEAPON_SCHEDULE[0].unlock;
+      document.getElementById('hudWeaponProgress').style.width = `${clamp(progress, 0, 1) * 100}%`;
+
+      const forcefieldLabel = document.getElementById('hudForcefield');
+      forcefieldLabel.classList.toggle('active', w.forcefieldTimer > 0);
+      forcefieldLabel.classList.toggle('ready', w.forcefieldUnlocked && w.forcefieldTimer <= 0 && w.forcefieldCooldown <= 0);
+      if (w.forcefieldTimer > 0) forcefieldLabel.textContent = `SHIELD ACTIVE · ${w.forcefieldTimer.toFixed(1)}s`;
+      else if (!w.forcefieldUnlocked) forcefieldLabel.textContent = `FORCEFIELD AT ${FORCEFIELD_UNLOCK}s`;
+      else if (w.forcefieldCooldown > 0) forcefieldLabel.textContent = `SHIELD COOLDOWN · ${Math.ceil(w.forcefieldCooldown)}s`;
+      else forcefieldLabel.textContent = 'SHIELD READY · G';
+
+      // FIRE may be held before the first unlock; it fires as soon as one arrives.
+      fireButton.disabled = false;
+      forcefieldButton.disabled = !w.forcefieldUnlocked || w.forcefieldTimer > 0 || w.forcefieldCooldown > 0;
     }
 
     function populateGameOver(record, isNew) {
@@ -9702,7 +10175,7 @@
       document.getElementById('optGamepad').addEventListener('click', () => toggleDisplaySetting('gamepad'));
       document.querySelectorAll('[data-bind]').forEach(button => button.addEventListener('click', () => beginBinding(button.dataset.bind)));
       window.addEventListener('gamepadconnected', updateGamepadStatus);
-      window.addEventListener('gamepaddisconnected', () => { state.gamepadDashHeld = false; updateGamepadStatus(); });
+      window.addEventListener('gamepaddisconnected', () => { state.gamepadDashHeld = false; state.gamepadShieldHeld = false; updateGamepadStatus(); });
       updateGamepadStatus();
       document.getElementById('audioVolume').addEventListener('input', e => setAudioVolume(e.target.value));
 
@@ -9792,6 +10265,32 @@
         if (state.screen === 'playing') state.dashQueued = true;
       }, { passive: false });
 
+      const touchFireButton = document.getElementById('touchFireBtn');
+      const releaseTouchFire = (e) => {
+        if (e && e.pointerId !== undefined && state.touchFirePointerId !== null && e.pointerId !== state.touchFirePointerId) return;
+        state.touchFireHeld = false;
+        state.touchFirePointerId = null;
+      };
+      touchFireButton.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        audio.unlock();
+        if (state.screen === 'playing' && state.weaponsEnabled) {
+          state.touchFireHeld = true;
+          state.touchFirePointerId = e.pointerId;
+        }
+      });
+      touchFireButton.addEventListener('pointerup', releaseTouchFire);
+      touchFireButton.addEventListener('pointercancel', releaseTouchFire);
+      window.addEventListener('pointerup', releaseTouchFire);
+      window.addEventListener('pointercancel', releaseTouchFire);
+      document.getElementById('touchForcefieldBtn').addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        audio.unlock();
+        if (state.screen === 'playing' && state.weaponsEnabled) state.shieldQueued = true;
+      });
+
       // Pointer & Touch Movement
       window.addEventListener('pointermove', (e) => {
         state.pointerX = e.clientX;
@@ -9812,6 +10311,9 @@
         }
       });
 
+      canvas.addEventListener('contextmenu', (e) => {
+        if (e.altKey || e.ctrlKey || e.metaKey) e.preventDefault();
+      });
       canvas.addEventListener('pointerdown', (e) => {
         audio.unlock();
         if (state.screen === 'menu') {
@@ -9849,7 +10351,13 @@
           state.touchVecX = 0;
           state.touchVecY = 0;
         } else if (e.pointerType === 'mouse' && state.screen === 'playing' && !state.drawerOpen) {
-          state.dashQueued = true;
+          if (e.button === 2 && (e.altKey || e.ctrlKey || e.metaKey)) {
+            e.preventDefault();
+            state.shieldQueued = true;
+          } else if (e.button === 0 || e.button === 1 || e.button === 2) {
+            // Preserve the original mouse dash on plain left/right/middle click.
+            state.dashQueued = true;
+          }
         }
       });
 
@@ -9935,6 +10443,9 @@
           return;
         }
         if (state.screen === 'playing') {
+          if (actionIsDown('forcefield', e.code) && !e.repeat) {
+            state.shieldQueued = true;
+          }
           if (actionIsDown('dash', e.code) && !e.repeat) {
             state.dashQueued = true;
           } else if (e.code === 'KeyR' && !e.repeat) {
@@ -9955,6 +10466,10 @@
         state.keys.clear();
         state.touchVecX = 0;
         state.touchVecY = 0;
+        state.touchFireHeld = false;
+        state.touchFirePointerId = null;
+        state.shieldQueued = false;
+        state.gamepadShieldHeld = false;
       });
 
       window.addEventListener('resize', resize);
