@@ -19,7 +19,7 @@
       document.documentElement.style.colorScheme = ['dark', 'amoled', 'ocean', 'sunset'].includes(boxedInitialTheme) ? 'dark' : 'light';
     } catch (e) { document.documentElement.dataset.theme = 'light'; }
   </script>
-  <script src="https://cdn.jsdelivr.net/npm/mediabunny@1.66.8/dist/bundles/mediabunny.cjs"></script>
+  <script src="./mediabunny.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
@@ -2756,6 +2756,13 @@
                 <option value="fast">FAST · MORE ENCODE QUEUE</option>
               </select>
             </label>
+            <label class="modal-field">ENCODER ACCELERATION
+              <select id="exSetHardware" class="export-select">
+                <option value="auto">AUTO · BEST SUPPORTED</option>
+                <option value="hardware">HARDWARE · FASTEST WHEN STABLE</option>
+                <option value="software">SOFTWARE · PHONE COMPATIBILITY</option>
+              </select>
+            </label>
             <div class="modal-field">OUTPUT ESTIMATE
               <div id="exSetEstimate" class="estimate-box">—</div>
             </div>
@@ -4209,6 +4216,7 @@
       if (!settings.autoPerformance && state.performance) {
         state.performance.level = 0;
         state.performance.samples.length = 0;
+        state.performance.sampleTotal = 0;
         document.body.dataset.performanceLevel = '0';
       }
       document.documentElement.style.setProperty('--motion-scale', settings.reducedMotion ? '0' : '1');
@@ -4456,6 +4464,7 @@
     const EXPORT_FPS_CHOICES = [12, 15, 24, 30, 60];
     const EXPORT_FAST_START_MODES = ['reserve', 'in-memory', 'fragmented', 'false'];
     const EXPORT_PIPELINES = ['auto', 'smooth', 'fast'];
+    const EXPORT_HARDWARE_MODES = ['auto', 'hardware', 'software'];
     const EXPORT_WATERMARK_MODES = ['boxed', 'custom', 'none'];
     const DEFAULT_EXPORT_SETTINGS = {
       container: 'mp4',
@@ -4471,6 +4480,7 @@
       watermarkText: 'BOXED · REPLAY',
       keyframes: 2,
       pipeline: 'auto',
+      hardwareAcceleration: 'auto',
       fastStart: 'reserve',
       bitrate: 8000000,
     };
@@ -4493,6 +4503,7 @@
       if (typeof source.watermarkText === 'string') s.watermarkText = source.watermarkText.slice(0, 48);
       if ([0, 1, 2, 4].includes(Number(source.keyframes))) s.keyframes = Number(source.keyframes);
       if (EXPORT_PIPELINES.includes(source.pipeline)) s.pipeline = source.pipeline;
+      if (EXPORT_HARDWARE_MODES.includes(source.hardwareAcceleration)) s.hardwareAcceleration = source.hardwareAcceleration;
       if (EXPORT_FAST_START_MODES.includes(source.fastStart)) s.fastStart = source.fastStart;
       const bitrate = Number(source.bitrate);
       if (Number.isFinite(bitrate)) s.bitrate = Math.round(clamp(bitrate, 500000, 50000000) / 100000) * 100000;
@@ -5293,7 +5304,12 @@
 
     function createExportCanvas(width, height, forceDom = false) {
       if (!forceDom && typeof OffscreenCanvas === 'function') {
-        try { return new OffscreenCanvas(width, height); } catch (e) {}
+        try {
+          const canvas = new OffscreenCanvas(width, height);
+          // Some mobile WebKit builds expose OffscreenCanvas but cannot use its
+          // 2D context for VideoFrame capture. Fall back before encoding starts.
+          if (typeof canvas.getContext === 'function' && (canvas.getContext('2d', { alpha: false }) || canvas.getContext('2d'))) return canvas;
+        } catch (e) {}
       }
       const canvas = document.createElement('canvas');
       canvas.width = width;
@@ -5666,6 +5682,24 @@
 
     const yieldToUI = () => new Promise(r => setTimeout(r, 0));
     const nextFrame = () => new Promise(r => requestAnimationFrame(() => r()));
+    const exportDelay = milliseconds => new Promise(r => setTimeout(r, Math.max(0, milliseconds)));
+
+    // Let a requested canvas frame reach the compositor before the next draw.
+    // The timeout is a safety net for background tabs, where RAF can be paused.
+    function waitForExportPaint() {
+      return new Promise(resolve => {
+        let finished = false;
+        let timer = null;
+        const done = () => {
+          if (finished) return;
+          finished = true;
+          if (timer !== null) clearTimeout(timer);
+          resolve();
+        };
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(done);
+        timer = setTimeout(done, 50);
+      });
+    }
 
     function currentExportRun() {
       return state.replay && state.replay.rec ? state.replay.rec : state.lastRun;
@@ -5704,7 +5738,7 @@
         exSetSize: s.size, exSetAspect: s.aspect, exSetVisuals: s.visuals,
         exSetUI: s.ui, exSetTheme: s.theme, exSetWatermark: s.watermark,
         exSetKeyframes: String(s.keyframes), exSetPipeline: s.pipeline, exSetFastStart: s.fastStart,
-        exSetBitrate: String(s.bitrate),
+        exSetHardware: s.hardwareAcceleration, exSetBitrate: String(s.bitrate),
       };
       for (const [id, val] of Object.entries(map)) {
         const el = document.getElementById(id);
@@ -5742,8 +5776,8 @@
         const available = typeof Mediabunny !== 'undefined' && typeof VideoEncoder !== 'undefined';
         support.classList.toggle('error', !available);
         support.textContent = available
-          ? 'WEBCODECS READY · THE EXPORT WILL PROBE THE BEST AVAILABLE ENCODER'
-          : 'OFFLINE ENCODER UNAVAILABLE · REAL-TIME CAPTURE FALLBACK WILL BE OFFERED';
+          ? 'WEBCODECS READY · COMPLETENESS WILL BE VERIFIED BEFORE DOWNLOAD'
+          : 'WEBCODECS UNAVAILABLE · FRAME-PACED CAPTURE WILL BE VERIFIED';
       }
       updateExportEstimate();
     }
@@ -5764,6 +5798,7 @@
       else if (key === 'watermarkText') s.watermarkText = String(value || '').slice(0, 48);
       else if (key === 'keyframes') s.keyframes = [0, 1, 2, 4].includes(Number(value)) ? Number(value) : 2;
       else if (key === 'pipeline') s.pipeline = EXPORT_PIPELINES.includes(value) ? value : 'auto';
+      else if (key === 'hardwareAcceleration') s.hardwareAcceleration = EXPORT_HARDWARE_MODES.includes(value) ? value : 'auto';
       else if (key === 'fastStart') s.fastStart = EXPORT_FAST_START_MODES.includes(value) ? value : 'reserve';
       else if (key === 'bitrate') {
         const bitrate = Number(value);
@@ -6265,17 +6300,26 @@
     const encoderProbeCache = new Map();
     probeEncoder.failure = '';
 
+    function exportHardwarePreferences(settings) {
+      const mode = settings && settings.hardwareAcceleration || 'auto';
+      if (mode === 'hardware') return ['prefer-hardware'];
+      if (mode === 'software') return ['prefer-software', 'no-preference'];
+      // Hardware is normally faster, but a software fallback is still probed
+      // when the browser does not honor the hardware hint.
+      return ['prefer-hardware', 'no-preference', 'prefer-software'];
+    }
+
     // Ask the browser about the exact encoder configuration before rendering.
     // A failed probe is never treated as a successful export.
-    async function probeEncoder(run) {
+    async function probeEncoder(run, settings = state.exportSettings) {
       probeEncoder.failure = '';
       if (typeof Mediabunny === 'undefined' || typeof VideoEncoder === 'undefined') {
         probeEncoder.failure = 'WebCodecs is not available in this browser.';
         return null;
       }
-      const s = state.exportSettings;
+      const s = settings || state.exportSettings || DEFAULT_EXPORT_SETTINGS;
       const dims = exportDimsForRun(EXPORT_SIZES[s.size], run, s.aspect);
-      const key = [s.container, s.codec, s.quality, s.bitrate, s.fps, s.size, s.aspect, s.keyframes, s.fastStart, dims.width, dims.height].join('|');
+      const key = [s.container, s.codec, s.quality, s.bitrate, s.fps, s.size, s.aspect, s.keyframes, s.hardwareAcceleration, s.fastStart, dims.width, dims.height].join('|');
       if (encoderProbeCache.has(key)) return encoderProbeCache.get(key);
       const format = makeOutputFormat(s.container, s.fastStart);
       let allowed = [];
@@ -6296,7 +6340,7 @@
       }
       const quality = makeExportQuality(s);
       for (const codec of candidates) {
-        for (const hardwareAcceleration of ['prefer-hardware', 'no-preference']) {
+        for (const hardwareAcceleration of exportHardwarePreferences(s)) {
           const codecStrings = codec === 'avc' ? [undefined, avcLevelString(dims, s.fps)] : [undefined];
           for (const fullCodecString of codecStrings) {
             if (state.exportCancel) return null;
@@ -6340,12 +6384,14 @@
         this.source = source;
         this.limit = Math.max(1, limit);
         this.pending = [];
+        this.submitted = 0;
         this.completed = 0;
         this.error = null;
       }
 
       add(timestamp, duration) {
         if (this.error) return Promise.reject(this.error);
+        this.submitted++;
         let promise;
         try {
           promise = Promise.resolve(this.source.add(timestamp, duration));
@@ -6405,10 +6451,111 @@
       return regular;
     }
 
+    function exportIntegrityError(message) {
+      const error = new Error(message);
+      error.exportIntegrity = true;
+      return error;
+    }
+
+    // Read the finished container, rather than assuming that a completed
+    // encoder callback means every frame reached the muxer. Packet statistics
+    // use metadata only, so this does not decode the whole video.
+    async function readExportedVideoStats(blob, container, frameCount, strictCount, buffer = null) {
+      const hasBuffer = !!(buffer && buffer.byteLength);
+      if (!hasBuffer && (!blob || !blob.size)) throw exportIntegrityError('The encoder returned an empty file.');
+      if (typeof Mediabunny === 'undefined' || typeof Mediabunny.Input !== 'function') {
+        throw exportIntegrityError('This browser cannot verify the finished video. Use a browser with WebCodecs and Mediabunny support.');
+      }
+      let source;
+      if (hasBuffer && typeof Mediabunny.BufferSource === 'function') {
+        source = new Mediabunny.BufferSource(buffer);
+      } else if (blob && typeof Mediabunny.BlobSource === 'function') {
+        source = new Mediabunny.BlobSource(blob);
+      } else if (blob && typeof Mediabunny.BufferSource === 'function' && typeof blob.arrayBuffer === 'function') {
+        source = new Mediabunny.BufferSource(await blob.arrayBuffer());
+      } else if (hasBuffer && typeof Mediabunny.BlobSource === 'function' && typeof Blob === 'function') {
+        source = new Mediabunny.BlobSource(new Blob([buffer]));
+      } else {
+        throw exportIntegrityError('This browser cannot read the finished video for verification.');
+      }
+      const inputFormat = container === 'webm' ? Mediabunny.WEBM : Mediabunny.MP4;
+      const formats = inputFormat ? [inputFormat] : Mediabunny.ALL_FORMATS;
+      if (!formats) throw exportIntegrityError('This browser cannot identify the finished video format.');
+      let input;
+      try {
+        input = new Mediabunny.Input({ source, formats });
+      } catch (error) {
+        if (source && typeof source.dispose === 'function') {
+          try { source.dispose(); } catch (disposeError) {}
+        }
+        throw exportIntegrityError(`Could not open the finished video: ${error && error.message ? error.message : error}`);
+      }
+      try {
+        let track = null;
+        if (typeof input.getPrimaryVideoTrack === 'function') track = await input.getPrimaryVideoTrack();
+        else if (typeof input.getVideoTracks === 'function') track = (await input.getVideoTracks())[0] || null;
+        if (!track) throw exportIntegrityError('The finished file has no video track.');
+
+        // One extra packet is enough to detect an over-long strict export;
+        // computePacketStats can stop there instead of scanning the entire file.
+        const targetCount = strictCount ? frameCount + 1 : frameCount;
+        let stats = null;
+        if (typeof track.computePacketStats === 'function') {
+          stats = await track.computePacketStats(targetCount, { metadataOnly: true });
+        } else if (typeof Mediabunny.EncodedPacketSink === 'function') {
+          const sink = new Mediabunny.EncodedPacketSink(track);
+          let packetCount = 0;
+          for await (const packet of sink.packets(undefined, undefined, { metadataOnly: true })) {
+            packetCount++;
+            if (strictCount && packetCount > frameCount) break;
+          }
+          stats = { packetCount };
+        } else {
+          throw exportIntegrityError('This browser cannot count the frames in the finished video.');
+        }
+        const duration = typeof track.computeDuration === 'function'
+          ? await track.computeDuration()
+          : await input.computeDuration([track]);
+        return { packetCount: Number(stats && stats.packetCount), duration: Number(duration) };
+      } catch (error) {
+        if (error && error.exportIntegrity) throw error;
+        const message = error && error.message ? error.message : String(error);
+        throw exportIntegrityError(`Could not verify the finished video: ${message}`);
+      } finally {
+        if (typeof input.dispose === 'function') {
+          try { input.dispose(); } catch (disposeError) { console.error('Could not dispose video verifier', disposeError); }
+        }
+      }
+    }
+
+    async function validateExportedVideo(blob, container, expected) {
+      const stats = await readExportedVideoStats(
+        blob, container, expected.frameCount, expected.strictCount !== false, expected.buffer || null
+      );
+      const fps = Math.max(1, Number(expected.fps) || 60);
+      const expectedDuration = Math.max(0, Number(expected.duration) || 0);
+      const fallback = !!expected.fallback;
+      // MediaRecorder can include a small startup/shutdown interval. WebCodecs
+      // timestamps are deterministic and get a much tighter tolerance.
+      const tolerance = fallback ? Math.max(0.35, 2 / fps) : Math.max(0.01, 1.5 / fps);
+      const count = stats.packetCount;
+      const duration = stats.duration;
+      if (!Number.isFinite(count) || (expected.strictCount !== false ? count !== expected.frameCount : count < expected.frameCount)) {
+        throw exportIntegrityError(`The finished video contains ${Number.isFinite(count) ? count : 'an unknown number of'} of ${expected.frameCount} expected frames. The incomplete file was not downloaded.`);
+      }
+      if (!Number.isFinite(duration) || duration < 0 || duration < expectedDuration - tolerance || duration > expectedDuration + tolerance) {
+        throw exportIntegrityError(`The finished video duration is ${Number.isFinite(duration) ? duration.toFixed(3) : 'invalid'} seconds; expected ${expectedDuration.toFixed(3)}. The incomplete file was not downloaded.`);
+      }
+      return { ...stats, expectedDuration, tolerance };
+    }
+
     function exportPipelineLimit(pipeline) {
+      const lowEnd = isLowEndDevice();
       if (pipeline === 'smooth') return 1;
-      if (pipeline === 'fast') return 4;
-      return isLowEndDevice() ? 2 : 3;
+      // More overlap helps high-end encoders, but a larger queue on a phone
+      // means more live VideoFrames and CPU contention. Keep that case small.
+      if (pipeline === 'fast') return lowEnd ? 3 : 6;
+      return lowEnd ? 2 : 4;
     }
 
     function exportYieldInterval(pipeline) {
@@ -6424,20 +6571,21 @@
 
     // Offline render: exact simulation ticks, bounded encoder backpressure,
     // deterministic timestamps, and cleanup on every exit path.
-    async function exportRunVideo() {
-      if (verificationBusy()) return;
+    async function exportRunVideoAttempt(runOverride, settingsOverride, attempt = 0) {
+      if (verificationBusy()) return { canceled: true };
       cancelReplaySeek(state.replay);
-      const run = currentExportRun();
+      const run = runOverride || currentExportRun();
       if (!run || state.exporting || !run.ticks) {
         if (!run) showToast('PLAY OR LOAD A RUN FIRST');
-        return;
+        return { canceled: true };
       }
       if (!run.inputs || run.inputs.length !== run.ticks * 3 || (hasWeaponInputTrack(run) && !validWeaponInputTrack(run))) {
-        alert('This run has incomplete replay data. Play one new run, then export it again.');
-        return;
+        const error = new Error('This run has incomplete replay data. Play one new run, then export it again.');
+        alert(error.message);
+        return { error };
       }
 
-      const s = { ...state.exportSettings };
+      const s = { ...(settingsOverride || state.exportSettings || DEFAULT_EXPORT_SETTINGS) };
       const snapshot = getExportSnapshot();
       const previousContext = ctx;
       let output = null;
@@ -6445,8 +6593,11 @@
       let sourceClosed = false;
       let recorder = null;
       let recorderStream = null;
+      let captureTrack = null;
+      let recorderError = null;
       let outputFinalized = false;
       let queue = null;
+      let encodedPacketCount = 0;
       const chunks = [];
 
       state.exporting = true;
@@ -6471,14 +6622,14 @@
       await yieldToUI();
 
       try {
-        const enc = await probeEncoder(run);
+        const enc = await probeEncoder(run, s);
         if (state.exportCancel) return;
         const fps = s.fps;
         const frameCount = exportFrameCount(run, fps);
         const dims = enc ? enc.dims : exportDimsForRun(EXPORT_SIZES[s.size], run, s.aspect);
         const fallbackMimes = s.container === 'webm'
-          ? ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']
-          : ['video/mp4;codecs=avc1.42e020', 'video/mp4;codecs=avc1', 'video/mp4'];
+          ? ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm;codecs=av1', 'video/webm']
+          : ['video/mp4;codecs=avc1.42E01E', 'video/mp4;codecs=avc1.42E020', 'video/mp4;codecs=avc1', 'video/mp4'];
         const recorderMime = !enc && window.MediaRecorder && fallbackMimes.find(type => {
           try { return MediaRecorder.isTypeSupported(type); } catch (e) { return false; }
         });
@@ -6486,20 +6637,27 @@
         if (!enc && !recorderMime) {
           throw new Error('No video encoder available. Use a recent Chrome, Edge or Safari on HTTPS/localhost.');
         }
-        if (!enc && !confirm('This browser only supports real-time capture, which can drop frames on slow devices. Continue anyway?')) return;
+        const canVerifyFallback = typeof Mediabunny !== 'undefined' && typeof Mediabunny.Input === 'function'
+          && (typeof Mediabunny.BlobSource === 'function' || typeof Mediabunny.BufferSource === 'function');
+        if (!enc && !canVerifyFallback) {
+          throw new Error('The offline video verifier could not load. Reload the page or use a browser with WebCodecs support.');
+        }
+        if (!enc && !confirm('This browser will use frame-paced capture and verify the finished file before downloading. Keep this tab visible. Continue?')) return;
 
+        // MediaRecorder requires a DOM canvas on most mobile browsers. The
+        // exact WebCodecs path can still use OffscreenCanvas when it works.
         const useDomCanvas = !enc && !!recorderMime;
         const off = createExportCanvas(dims.width, dims.height, useDomCanvas);
         const oc = off.getContext('2d', { alpha: false }) || off.getContext('2d');
         if (!oc) throw new Error('Could not create an export canvas.');
-        const codecName = enc ? CODEC_LABELS[enc.codec] : 'REAL-TIME';
+        const codecName = enc ? CODEC_LABELS[enc.codec] : 'FRAME-PACED';
         document.getElementById('exHwBadge').textContent = enc
           ? (enc.isHardware ? 'HW PREFERRED' : 'EXACT FPS')
-          : 'REAL-TIME';
+          : 'FRAME-PACED';
         document.getElementById('exMode').textContent = `${s.container.toUpperCase()} · ${codecName} · ${fps} FPS · ${dims.width}×${dims.height}`;
         setExportNote(enc
           ? 'Exact frame pipeline · bounded encoder queue · no dropped simulation ticks'
-          : 'Real-time capture fallback · keep this tab visible');
+          : 'Frame-paced capture · the finished file will be verified before download');
 
         if (document.fonts && document.fonts.ready) await document.fonts.ready;
         if (state.exportCancel) return;
@@ -6514,6 +6672,29 @@
         const layout = computeExportLayout(dims.width, dims.height);
         const backdrop = buildExportBackdrop(layout, useDomCanvas);
 
+        let startedAt = performance.now();
+        let lastUiUpdate = startedAt;
+        let lastYield = startedAt;
+        const yieldInterval = exportYieldInterval(s.pipeline);
+        const renderFrame = async frameIndex => {
+          const targetTick = exportTargetTick(run, fps, frameIndex);
+          advanceExportToTick(targetTick);
+          if (state.exportCancel) return false;
+          renderExportFrame(oc, layout, backdrop);
+          if (queue) {
+            try {
+              const backpressure = queue.add(
+                frameIndex / fps,
+                exportDurationForFrame(run, fps, frameIndex, frameCount)
+              );
+              if (backpressure) await backpressure;
+            } catch (error) {
+              throw exportIntegrityError(`Could not encode frame ${frameIndex + 1} of ${frameCount}: ${error && error.message ? error.message : error}`);
+            }
+          }
+          return !state.exportCancel;
+        };
+
         if (enc) {
           output = new Mediabunny.Output({
             format: makeOutputFormat(s.container, s.fastStart),
@@ -6527,6 +6708,7 @@
             hardwareAcceleration: enc.hardwareAcceleration,
             latencyMode: 'quality',
             contentHint: 'detail',
+            onEncodedPacket: () => { encodedPacketCount++; },
           };
           if (enc.fullCodecString) sourceConfig.fullCodecString = enc.fullCodecString;
           source = new Mediabunny.CanvasSource(off, sourceConfig);
@@ -6536,12 +6718,67 @@
             // export hit an artificially small packet limit.
             maximumPacketCount: Math.ceil(frameCount * 2) + 128,
           });
-          await output.start();
+          try {
+            await output.start();
+          } catch (error) {
+            throw exportIntegrityError(`Could not start the video encoder: ${error && error.message ? error.message : error}`);
+          }
           if (state.exportCancel) return;
           queue = new ExportFrameQueue(source, exportPipelineLimit(s.pipeline));
+          setExportProgress(0, frameCount, 0);
+
+          for (let i = 0; i < frameCount; i++) {
+            if (state.exportCancel) break;
+            await renderFrame(i);
+            const now = performance.now();
+            if (now - lastUiUpdate >= 100) {
+              const rendered = i + 1;
+              const encoded = encodedPacketCount || queue.completed;
+              setExportProgress(rendered, frameCount, encoded);
+              const elapsed = Math.max(0.05, (now - startedAt) / 1000);
+              const renderFps = Math.round(rendered / elapsed);
+              const eta = (frameCount - rendered) / Math.max(renderFps, 1);
+              setExportNote(`${renderFps} render fps · ${encodedPacketCount} encoded packets · ~${formatTime(eta)} left`);
+              lastUiUpdate = now;
+            }
+            if (now - lastYield >= yieldInterval) {
+              await yieldToUI();
+              lastYield = performance.now();
+            }
+          }
+          if (queue) {
+            try { await queue.drain(); }
+            catch (error) { throw exportIntegrityError(`The video encoder failed: ${error && error.message ? error.message : error}`); }
+          }
         } else {
+          // Render before creating the stream. captureStream() requests an
+          // initial frame, and creating it before the first draw could capture
+          // a blank canvas on some browsers.
+          if (!await renderFrame(0)) return;
+          // Ensure the first bitmap is painted before captureStream() takes
+          // its initial snapshot; otherwise some browsers capture a blank frame.
+          await waitForExportPaint();
+          let framesDone = 1;
           if (typeof off.captureStream !== 'function') throw new Error('Canvas capture is unavailable.');
-          recorderStream = off.captureStream(fps);
+          let requestedManualRate = true;
+          try {
+            recorderStream = off.captureStream(0);
+          } catch (error) {
+            // Older implementations may not accept zero even though automatic
+            // capture is available. It will still be checked before download.
+            requestedManualRate = false;
+            recorderStream = off.captureStream(fps);
+          }
+          captureTrack = recorderStream.getVideoTracks()[0];
+          let manualCapture = requestedManualRate && !!(captureTrack && typeof captureTrack.requestFrame === 'function');
+          if (requestedManualRate && !manualCapture) {
+            // A zero-rate stream without requestFrame() cannot be driven. Stop
+            // it and use the automatic path, which is still integrity-checked.
+            recorderStream.getTracks().forEach(track => track.stop());
+            recorderStream = off.captureStream(fps);
+            captureTrack = recorderStream.getVideoTracks()[0];
+          }
+          if (!captureTrack) throw new Error('Canvas capture returned no video track.');
           recorder = new MediaRecorder(recorderStream, {
             mimeType: recorderMime,
             videoBitsPerSecond: exportBitrateForFallback(s, dims, fps),
@@ -6550,42 +6787,39 @@
           recorder.ondataavailable = event => {
             if (event.data && event.data.size) chunks.push(event.data);
           };
+          recorder.onerror = event => {
+            recorderError = event.error || new Error('The real-time recorder reported an error.');
+          };
+          const recorderStart = performance.now();
           recorder.start(250);
-        }
+          if (manualCapture) captureTrack.requestFrame();
+          if (manualCapture) await waitForExportPaint();
+          else await yieldToUI();
+          startedAt = recorderStart;
+          lastUiUpdate = startedAt;
+          lastYield = startedAt;
+          setExportProgress(framesDone, frameCount, framesDone);
 
-        const startedAt = performance.now();
-        let lastUiUpdate = startedAt;
-        let lastYield = startedAt;
-        const yieldInterval = exportYieldInterval(s.pipeline);
-        setExportProgress(0, frameCount, 0);
-
-        const renderFrame = async frameIndex => {
-          const targetTick = exportTargetTick(run, fps, frameIndex);
-          advanceExportToTick(targetTick);
-          if (state.exportCancel) return;
-          renderExportFrame(oc, layout, backdrop);
-          if (queue) {
-            const backpressure = queue.add(
-              frameIndex / fps,
-              exportDurationForFrame(run, fps, frameIndex, frameCount)
-            );
-            if (backpressure) await backpressure;
-          }
-        };
-
-        if (enc) {
-          for (let i = 0; i < frameCount; i++) {
+          while (framesDone < frameCount && !state.exportCancel) {
+            const frameIndex = framesDone;
+            const targetWall = recorderStart + frameIndex * 1000 / fps;
+            const waitMs = targetWall - performance.now();
+            if (waitMs > 0) await exportDelay(waitMs);
             if (state.exportCancel) break;
-            await renderFrame(i);
+            if (!await renderFrame(frameIndex)) break;
+            framesDone++;
+            if (manualCapture) captureTrack.requestFrame();
+            // Manual frames must reach the compositor before the next draw.
+            // Automatic sampling is paced by the wall-clock wait above.
+            if (manualCapture) await waitForExportPaint();
+            else await yieldToUI();
             const now = performance.now();
-            if (now - lastUiUpdate >= 100) {
-              const rendered = i + 1;
-              const encoded = queue ? queue.completed : rendered;
-              setExportProgress(rendered, frameCount, encoded);
+            if (now - lastUiUpdate >= 80) {
+              setExportProgress(framesDone, frameCount, framesDone);
               const elapsed = Math.max(0.05, (now - startedAt) / 1000);
-              const renderFps = Math.round(rendered / elapsed);
-              const eta = (frameCount - rendered) / Math.max(renderFps, 1);
-              setExportNote(`${renderFps} render fps · ${encoded} encoded · ~${formatTime(eta)} left`);
+              const captureFps = Math.round(framesDone / elapsed);
+              const eta = (frameCount - framesDone) / Math.max(captureFps, 1);
+              setExportNote(`${captureFps} capture fps · ${manualCapture ? 'manual frames' : 'automatic sampling'} · ~${formatTime(eta)} left`);
               lastUiUpdate = now;
             }
             if (now - lastYield >= yieldInterval) {
@@ -6593,29 +6827,29 @@
               lastYield = performance.now();
             }
           }
-          if (queue) await queue.drain();
-        } else {
-          const startWall = performance.now();
-          let framesDone = 0;
-          while (framesDone < frameCount && !state.exportCancel) {
-            const target = Math.min(frameCount, Math.floor(((performance.now() - startWall) / 1000) * fps) + 1);
-            if (target <= framesDone) {
-              await nextFrame();
-              continue;
-            }
-            // Catch up in small batches so a slow device does not get a long
-            // synchronous rendering stall between animation frames.
-            const batchEnd = Math.min(target, framesDone + 2);
-            while (framesDone < batchEnd && !state.exportCancel) {
-              await renderFrame(framesDone);
-              framesDone++;
-            }
-            if (performance.now() - lastUiUpdate >= 80) {
-              setExportProgress(framesDone, frameCount, framesDone);
-              lastUiUpdate = performance.now();
-            }
-            await nextFrame();
+          if (state.exportCancel) return;
+          if (framesDone !== frameCount) throw new Error('Frame capture ended before the replay was complete.');
+          if (manualCapture) await waitForExportPaint();
+          else await yieldToUI();
+          if (recorder.state !== 'inactive') {
+            await new Promise((resolve, reject) => {
+              let settled = false;
+              let timer = null;
+              const finish = error => {
+                if (settled) return;
+                settled = true;
+                if (timer !== null) clearTimeout(timer);
+                if (error) reject(error);
+                else resolve();
+              };
+              timer = setTimeout(() => finish(new Error('The recorder did not finish within 30 seconds.')), 30000);
+              recorder.onstop = () => finish();
+              recorder.onerror = event => finish(event.error || recorderError || new Error('The recorder reported an error.'));
+              try { recorder.stop(); } catch (error) { finish(error); }
+            });
           }
+          if (recorderError) throw recorderError;
+          if (!chunks.length) throw new Error('The frame recorder returned an empty file.');
         }
 
         if (state.exportCancel) return;
@@ -6623,48 +6857,67 @@
         if (run.finalHash && actualHash !== run.finalHash) {
           throw new Error('Replay integrity check failed. Export stopped rather than saving a mismatched video.');
         }
-        setExportProgress(frameCount, frameCount, queue ? queue.completed : frameCount);
-        setExportNote('Finalizing video…');
-        await yieldToUI();
-        if (state.exportCancel) return;
 
         const ext = s.container === 'webm' ? 'webm' : 'mp4';
         const base = `boxed-${safeFilePart(run.presetId)}-${dims.width}x${dims.height}-${fps}fps`;
         if (output) {
-          if (queue && queue.completed !== frameCount) {
-            throw new Error(`Encoder produced ${queue.completed} of ${frameCount} frames. Try another codec or pipeline.`);
+          if (!queue || queue.submitted !== frameCount || queue.completed !== frameCount) {
+            throw exportIntegrityError(`Encoder accepted ${queue ? queue.completed : 0} of ${frameCount} frames. Try another codec or pipeline.`);
           }
+          setExportProgress(frameCount, frameCount, encodedPacketCount || queue.completed);
+          setExportNote('Finalizing video…');
+          await yieldToUI();
+          if (state.exportCancel) return;
           source.close();
           sourceClosed = true;
-          await output.finalize();
+          try {
+            await output.finalize();
+          } catch (error) {
+            throw exportIntegrityError(`Could not finalize the video: ${error && error.message ? error.message : error}`);
+          }
           outputFinalized = true;
           if (state.exportCancel) return;
+          if (encodedPacketCount !== frameCount) {
+            throw exportIntegrityError(`Encoder emitted ${encodedPacketCount} of ${frameCount} video packets. The incomplete file was not downloaded.`);
+          }
           const buffer = output.target.buffer;
           if (!buffer || !buffer.byteLength) throw new Error('The encoder returned an empty file.');
           let mime = s.container === 'webm' ? 'video/webm' : 'video/mp4';
           try { mime = output.format.mimeType || mime; } catch (e) {}
-          downloadBlob(new Blob([buffer], { type: mime }), `${base}.${ext}`);
+          setExportNote('VERIFYING COMPLETE VIDEO…');
+          await yieldToUI();
+          const report = await validateExportedVideo(null, s.container, {
+            frameCount, duration: run.ticks / 60, fps, strictCount: true, buffer,
+          });
+          if (state.exportCancel) return;
+          const blob = new Blob([buffer], { type: mime });
+          setExportNote(`VIDEO VERIFIED · ${report.packetCount} FRAMES · ${formatTime(report.duration)}`);
+          downloadBlob(blob, `${base}.${ext}`);
         } else {
-          if (recorder.state === 'inactive') {
-            // The cancel button may already have stopped it.
-            if (state.exportCancel) return;
-          } else {
-            await new Promise(resolve => {
-              recorder.onstop = resolve;
-              recorder.stop();
-            });
-          }
-          if (!chunks.length) throw new Error('The real-time recorder returned an empty file.');
-          downloadBlob(new Blob(chunks, { type: recorderMime }), `${base}-realtime.${ext}`);
+          const blob = new Blob(chunks, { type: recorderMime });
+          setExportProgress(frameCount, frameCount, frameCount);
+          setExportNote('VERIFYING COMPLETE VIDEO…');
+          await yieldToUI();
+          const report = await validateExportedVideo(blob, s.container, {
+            frameCount, duration: run.ticks / 60, fps, fallback: true, strictCount: false,
+          });
+          if (state.exportCancel) return;
+          setExportNote(`VIDEO VERIFIED · ${report.packetCount} FRAMES · ${formatTime(report.duration)}`);
+          downloadBlob(blob, `${base}.${ext}`);
         }
         setExportNote('VIDEO READY · DOWNLOAD STARTED');
-        recordExportAchievement(run);
+        try { recordExportAchievement(run); } catch (achievementError) { console.error('Could not record export achievement', achievementError); }
         showToast('EXPORTED · CHECK DOWNLOADS');
+        return { ok: true };
       } catch (error) {
+        const retrySoftware = attempt === 0 && !state.exportCancel && error && error.exportIntegrity
+          && s.hardwareAcceleration === 'auto' && typeof VideoEncoder !== 'undefined';
+        if (retrySoftware) return { retry: 'software' };
         if (!state.exportCancel) {
           console.error(error);
           alert(`Export failed: ${error && error.message ? error.message : error}`);
         }
+        return { error };
       } finally {
         if (recorder && recorder.state !== 'inactive') {
           try { recorder.stop(); } catch (e) {}
@@ -6676,8 +6929,36 @@
           try { await output.cancel(); } catch (e) {}
         }
         if (recorderStream) recorderStream.getTracks().forEach(track => track.stop());
-        restoreExportSnapshot(snapshot, previousContext);
+        try {
+          restoreExportSnapshot(snapshot, previousContext);
+        } catch (restoreError) {
+          console.error('Could not restore the screen after export', restoreError);
+        }
       }
+    }
+
+    // A phone can report a hardware encoder as supported and still drop
+    // packets. Retry only that completeness failure once, with software
+    // encoding; never hide a deterministic replay mismatch behind a retry.
+    async function exportRunVideo() {
+      if (state.exporting) return { canceled: true };
+      const run = currentExportRun();
+      const originalSettings = state.exportSettings || DEFAULT_EXPORT_SETTINGS;
+      let settings = { ...originalSettings };
+      try {
+        for (let attempt = 0; attempt < 2; attempt++) {
+          state.exportSettings = settings;
+          const result = await exportRunVideoAttempt(run, settings, attempt);
+          if (result && result.retry === 'software') {
+            settings = { ...settings, hardwareAcceleration: 'software' };
+            continue;
+          }
+          return result;
+        }
+      } finally {
+        state.exportSettings = originalSettings;
+      }
+      return { error: new Error('Export retry did not run.') };
     }
 
     function distToSegmentSq(px, py, x1, y1, x2, y2) {
@@ -7745,7 +8026,7 @@
       cosmetics: { ...COSMETIC_DEFAULTS },
       displaySettings: { ...DISPLAY_DEFAULTS },
       pendingResize: false,
-      performance: { samples: [], level: 0, fps: 60, lastResize: 0 },
+      performance: { samples: [], sampleTotal: 0, level: 0, fps: 60, lastResize: 0 },
       aspect: 'auto',
     };
 
@@ -8401,10 +8682,15 @@
         return;
       }
       const samples = state.performance.samples;
+      if (!samples.length) state.performance.sampleTotal = 0;
+      else if (!Number.isFinite(state.performance.sampleTotal)) {
+        state.performance.sampleTotal = samples.reduce((sum, value) => sum + value, 0);
+      }
       samples.push(rawDt);
-      if (samples.length > 120) samples.shift();
+      state.performance.sampleTotal += rawDt;
+      if (samples.length > 120) state.performance.sampleTotal = Math.max(0, state.performance.sampleTotal - samples.shift());
       if (samples.length < 60) return;
-      const average = samples.reduce((sum, value) => sum + value, 0) / samples.length;
+      const average = state.performance.sampleTotal / samples.length;
       state.performance.fps = average > 0 ? 1 / average : 60;
       let level = state.performance.level;
       if (average > 0.024 && samples.length >= 90) level = 2;
@@ -9357,6 +9643,9 @@
       ctx.restore();
     }
 
+    // Reuse the render-only array so depth sorting does not allocate a new
+    // array on every display/export frame. The simulation array is never sorted.
+    const renderDudesByDepth = [];
     function renderGame(useCachedBackdrop = false) {
       const preset = getActivePreset();
       const isUH = preset.group === 'uh';
@@ -9452,11 +9741,12 @@
         if (l.phase === 'warn') drawLaser(ctx, l, state.globalTime);
       }
 
-      // Box Dudes (sorted in-place by Y for grounded depth — zero allocation per frame)
-      // Sort a render copy. Sorting the simulation array here could change
-      // update order and therefore replay determinism.
-      const dudesByDepth = state.dudes.slice().sort((a, b) => a.y - b.y);
-      for (const d of dudesByDepth) {
+      // Box Dudes (sorted by Y for grounded depth). Fill and sort the reused
+      // render copy; sorting state.dudes itself could change replay order.
+      renderDudesByDepth.length = 0;
+      for (const d of state.dudes) renderDudesByDepth.push(d);
+      renderDudesByDepth.sort((a, b) => a.y - b.y);
+      for (const d of renderDudesByDepth) {
         const dx = p.x - d.x, dy = p.y - d.y;
         const dlen = Math.hypot(dx, dy) || 1;
         drawBoxGuy(ctx, {
@@ -10087,7 +10377,7 @@
         ['exSetContainer', 'container'], ['exSetCodec', 'codec'], ['exSetQuality', 'quality'],
         ['exSetFps', 'fps'], ['exSetSize', 'size'], ['exSetAspect', 'aspect'], ['exSetVisuals', 'visuals'], ['exSetUI', 'ui'],
         ['exSetTheme', 'theme'], ['exSetWatermark', 'watermark'], ['exSetKeyframes', 'keyframes'],
-        ['exSetPipeline', 'pipeline'], ['exSetFastStart', 'fastStart'], ['exSetBitrate', 'bitrate'],
+        ['exSetPipeline', 'pipeline'], ['exSetHardware', 'hardwareAcceleration'], ['exSetFastStart', 'fastStart'], ['exSetBitrate', 'bitrate'],
       ].forEach(([id, key]) => {
         document.getElementById(id).addEventListener('change', e => changeExportSetting(key, e.target.value));
       });
